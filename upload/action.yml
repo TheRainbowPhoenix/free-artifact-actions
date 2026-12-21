@@ -1,0 +1,49 @@
+name: Free Transfert upload
+description: Experimental external artifact upload
+inputs:
+  path:
+    description: File path
+    required: true
+  password:
+    description: Encryption password
+    required: false
+    default: ''
+  plaintext:
+    description: Explicitly disable encryption
+    required: false
+    default: 'false'
+  retention-days:
+    description: 'Retention: 1, 2 or 7'
+    required: false
+    default: '1'
+runs:
+  using: composite
+  steps:
+  - uses: actions/setup-python@v5
+    with:
+      python-version: '3.12'
+  - shell: bash
+    run: python -m pip install -r "$GITHUB_ACTION_PATH/../requirements.txt"
+  - id: transfer
+    shell: bash
+    env:
+      ARTIFACT_PASSWORD: ${{ inputs.password }}
+      ARG_PATH: ${{ inputs.path }}
+      ARG_PLAINTEXT: ${{ inputs.plaintext }}
+      ARG_RETENTION_DAYS: ${{ inputs.retention-days }}
+    run: 'args=()
+
+      if [[ "$ARG_PLAINTEXT" == true ]]; then args+=(--plaintext); fi
+
+      python "$GITHUB_ACTION_PATH/../client.py" upload "$ARG_PATH" --retention "$ARG_RETENTION_DAYS"
+      "${args[@]}"'
+outputs:
+  transfer-url:
+    description: transfer-url
+    value: ${{ steps.transfer.outputs.transfer-url }}
+  sha256:
+    description: sha256
+    value: ${{ steps.transfer.outputs.sha256 }}
+  size:
+    description: size
+    value: ${{ steps.transfer.outputs.size }}

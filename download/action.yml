@@ -1,0 +1,42 @@
+name: Free Transfert download
+description: Experimental external artifact download
+inputs:
+  path:
+    description: File path
+    required: true
+  password:
+    description: Encryption password
+    required: false
+    default: ''
+  plaintext:
+    description: Explicitly disable encryption
+    required: false
+    default: 'false'
+  url:
+    description: Direct HTTPS file URL (not share page)
+    required: true
+  sha256:
+    description: Expected SHA256
+    required: true
+runs:
+  using: composite
+  steps:
+  - uses: actions/setup-python@v5
+    with:
+      python-version: '3.12'
+  - shell: bash
+    run: python -m pip install -r "$GITHUB_ACTION_PATH/../requirements.txt"
+  - id: transfer
+    shell: bash
+    env:
+      ARTIFACT_PASSWORD: ${{ inputs.password }}
+      ARG_PATH: ${{ inputs.path }}
+      ARG_PLAINTEXT: ${{ inputs.plaintext }}
+      ARG_URL: ${{ inputs.url }}
+      ARG_SHA256: ${{ inputs.sha256 }}
+    run: 'args=()
+
+      if [[ "$ARG_PLAINTEXT" == true ]]; then args+=(--plaintext); fi
+
+      python "$GITHUB_ACTION_PATH/../client.py" download "$ARG_URL" "$ARG_SHA256"
+      "$ARG_PATH" "${args[@]}"'

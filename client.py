@@ -66,19 +66,33 @@ def upload_parts(session,p,keys):
             info=request(session,'GET',url,retry=True,headers=headers).json()
             files=info.get('files',[])
             if not files or not files[0].get('parts'):
-                if offset!=total: raise ValueError('Incomplete upload')
+                if offset!=total: raise ValueError(f'Incomplete upload: sent {offset} of {total} bytes')
                 return
             if len(files)!=1: raise ValueError('Unexpected file count')
-            validated=[]
+            # partSize can be a nominal chunk capacity, including for the last
+            # part. Read only the remaining file bytes, never pad the payload.
+            # Preflight the entire batch before performing any storage PUTs.
+            plan=[]; next_offset=offset; next_expected=expected
             for part in sorted(files[0]['parts'],key=lambda x:int(x['partId'])):
-                number=int(part['partId']); size=int(part['partSize'])
-                if number!=expected or not 0<size<=total-offset: raise ValueError('Unexpected part sequence or size')
-                f.seek(offset); data=f.read(size)
-                if len(data)!=size: raise ValueError('Short read')
+                number=int(part['partId']); capacity=int(part['partSize'])
+                remaining=total-next_offset
+                if number!=next_expected:
+                    raise ValueError(f'Unexpected part sequence: expected {next_expected}, got {number} (offset {next_offset}, total {total})')
+                if capacity<=0 or remaining<=0:
+                    raise ValueError(f'Unexpected part size: part {number}, capacity {capacity}, remaining {remaining}')
+                size=min(capacity,remaining)
+                plan.append((part,number,next_offset,size))
+                next_offset+=size; next_expected+=1
+            validated=[]
+            for part,number,start,size in plan:
+                f.seek(start); data=f.read(size)
+                if len(data)!=size: raise ValueError(f'Short read for part {number}: expected {size}, got {len(data)}')
+                print(f'Uploading part {number}: offset {start}, {size} bytes of {total}',flush=True)
                 r=request(storage,'PUT',part['url'],retry=True,data=data,headers={'Content-Type':'application/octet-stream'})
                 etag=r.headers.get('ETag'); r.close()
                 if not etag: raise ValueError('Missing ETag')
-                validated.append({'PartNumber':number,'ETag':etag}); offset+=size; expected+=1
+                validated.append({'PartNumber':number,'ETag':etag})
+            offset=next_offset; expected=next_expected
             # Do not replay ambiguous state-changing validation requests.
             request(session,'PUT',url,headers=headers,json={'files':[{'path':p.name,'parts':validated}]}).close()
 
